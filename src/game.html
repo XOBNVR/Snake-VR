@@ -1,0 +1,134 @@
+<title>Serpent Arena</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: the arena fills the screen. Your length top-left, the ranking top-right, the map bottom-right,
+   touch controls bottom-left, and one card in the middle before you start. */
+:root {
+  color-scheme: dark;
+  --bg: #12140f;
+  --panel: rgba(23, 26, 18, 0.88);
+  --raise: #23271c;
+  --line: #343a2a;
+  --fg: #ecead9;
+  --muted: #a4a68e;
+  --accent: #e2a23b;      /* snake-eye amber */
+  --accent-ink: #1b1407;
+  --font-display: "Chakra Petch", "Avenir Next Condensed", "Segoe UI", sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --gl: max(16px, env(safe-area-inset-left, 0px));
+  --gr: max(16px, env(safe-area-inset-right, 0px));
+}
+html, body { height: 100%; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--fg); font: 400 13px/1.45 var(--font-body); overflow: hidden; -webkit-font-smoothing: antialiased; }
+#app { position: relative; height: 100%; overflow: hidden; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); box-sizing: border-box; }
+#stage { position: absolute; inset: 0; }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn { min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise); font: 600 13px/1 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.btn.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn:hover { filter: brightness(1.1); }
+
+#me { position: absolute; top: 12px; left: var(--gl); pointer-events: none; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(6px); max-width: calc(100% - 232px); box-sizing: border-box; }
+#me h1 { margin: 0 0 6px; font: 700 15px/1 var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+#me h1 span { color: var(--accent); }
+#len { display: inline-block; font: 700 34px/1 var(--font-display); font-variant-numeric: tabular-nums; transform-origin: left center; }
+#len.pop { animation: pop .25s ease-out; }
+@keyframes pop { 40% { transform: scale(1.14); color: var(--accent); } }
+#orbs { margin-left: 8px; font: 400 12px/1 var(--font-data); color: var(--muted); }
+#hp { display: flex; gap: 5px; margin: 8px 0 0; }
+#hp i { width: 5px; height: 15px; border-radius: 2px; background: var(--fg); transform: skewX(-18deg); opacity: 0.85; }
+#hp i.hit { background: #c2281c; opacity: 1; }
+#hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120, 0, 0, 0) 45%, rgba(150, 8, 8, 0.75) 100%); z-index: 1; }
+#hurt.on { animation: hurt .55s ease-out; }
+@keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+#net { margin: 8px 0 0; font: 500 11px/1 var(--font-data); color: var(--muted); }
+#net[data-on="1"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #7bd66a; }
+#feed { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; max-width: 46vw; }
+
+#side { position: absolute; top: 12px; right: var(--gr); width: 188px; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+#snd { min-height: 34px; font-size: 11px; }
+#snd[aria-pressed="false"] { color: var(--muted); }
+#board { margin: 0; padding: 8px 10px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: 400 12px/1.5 var(--font-data); font-variant-numeric: tabular-nums; }
+#board li { display: flex; justify-content: space-between; gap: 8px; }
+#board li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#board li span:last-child { flex: none; white-space: nowrap; }
+#board li.me { color: var(--accent); }
+#map { position: absolute; right: var(--gr); bottom: 14px; width: 150px; height: 150px; max-width: 30vw; max-height: 30vw; border: 1px solid var(--line); border-radius: 8px; }
+
+#hint { position: absolute; left: var(--gl); bottom: 14px; margin: 0; max-width: min(520px, calc(100% - 200px)); font-size: 12px; color: var(--muted); pointer-events: none; }
+#hint b { font: 500 11px/1 var(--font-data); color: var(--fg); padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: rgba(18, 20, 15, 0.7); white-space: nowrap; }
+#touch { position: absolute; left: var(--gl); bottom: 16px; display: none; align-items: flex-end; gap: 12px; }
+#stick { position: relative; width: 104px; height: 104px; border-radius: 50%; border: 1px solid var(--line); background: rgba(23, 26, 18, 0.6); touch-action: none; }
+#nub { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%; background: var(--accent); opacity: 0.9; }
+#touch .btn { min-height: 48px; padding: 0 11px; font-size: 12px; }
+#touch { max-width: calc(100% - 2 * var(--gl)); }
+
+#start, #dead { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(340px, calc(100% - 32px)); box-sizing: border-box; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 12px; z-index: 4; }
+#start h2, #dead h2 { margin: 0; font: 700 24px/1.1 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; text-wrap: balance; }
+#start h2 span { color: var(--accent); }
+#start p, #dead p { margin: 0; color: var(--muted); }
+#start p.fine { font-size: 10.5px; opacity: 0.8; }
+#start label { font: 600 11px/1 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+#name { min-height: 40px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); font-weight: 500; min-width: 0; }
+#skins { display: flex; gap: 8px; flex-wrap: wrap; }
+.sw { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+.sw[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+#dead { text-align: center; pointer-events: none; }
+
+#toast { position: absolute; left: 50%; top: 14px; transform: translate(-50%, -12px); max-width: min(440px, calc(100% - 32px)); padding: 10px 14px; border-radius: 6px; background: var(--fg); color: #14160f; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 5; text-align: center; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+#loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--bg); z-index: 6; }
+#loading p { margin: 0; font: 500 13px/1 var(--font-data); color: var(--muted); }
+#loading .coil { width: 132px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; position: relative; }
+#loading .coil::after { content: ""; position: absolute; inset: 0; width: 40%; background: var(--accent); border-radius: 2px; animation: slide 1.1s ease-in-out infinite alternate; }
+@keyframes slide { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
+@media (max-width: 620px) { #me { max-width: calc(100% - 194px); } #side { width: 150px; } #len { font-size: 28px; } #map { width: 104px; height: 104px; } }
+@media (hover: none) and (pointer: coarse) { #touch { display: flex; } #hint { display: none; } #map { bottom: 132px; } }
+@media (prefers-reduced-motion: reduce) { #loading .coil::after { animation: none; width: 100%; } #len.pop { animation: none; } #toast { transition: none; } #hurt.on { animation-duration: .2s; } }
+</style>
+
+<div id="app">
+  <div id="stage"></div>
+  <div id="hurt" aria-hidden="true"></div>
+  <header id="me">
+    <h1>Serpent <span>Arena</span></h1>
+    <div><span id="len">4.2 m</span><span id="orbs">0 orbs</span></div>
+    <div id="hp" role="img" aria-label="0 of 5 claw marks taken"><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="net">Solo with bots</p>
+    <div id="feed" aria-live="polite"></div>
+  </header>
+  <div id="side">
+    <button class="btn go" id="vr" type="button">Enter VR</button>
+    <button class="btn" id="snd" type="button" aria-pressed="true">Sound on</button>
+    <ol id="board" aria-label="Longest snakes"></ol>
+  </div>
+  <canvas id="map" width="300" height="300" aria-label="Map of the arena"></canvas>
+  <p id="hint"><b>W A S D</b> walk on your hands · <b>Shift</b> boost (burns length) · <b>Space</b> jump · <b>E</b> or click: claw · drag to look around</p>
+  <div id="touch">
+    <div id="stick" aria-hidden="true"><div id="nub"></div></div>
+    <button class="btn" id="boost" type="button">Boost</button>
+    <button class="btn" id="jumpb" type="button">Jump</button>
+    <button class="btn" id="clawb" type="button">Claw</button>
+  </div>
+  <section id="start" aria-label="Start">
+    <h2>Serpent <span>Arena</span></h2>
+    <p>Eat orbs to grow bigger and longer. Run your head into another snake and you burst into orbs; make them run into you. Or rake them: five claw marks from a snake your size and you are bones (fewer from a bigger one, more from a smaller). Bigger snakes hunt.</p>
+    <label for="name">Your name</label>
+    <input id="name" type="text" maxlength="14" autocomplete="off" spellcheck="false">
+    <label>Skin</label>
+    <div id="skins"></div>
+    <button class="btn go" id="play" type="button">Play</button>
+    <p class="fine">Sounds are synthesised, with CC0 recordings from OpenGameArt (Squish Sounds Effects, RPG Sound Pack).</p>
+  </section>
+  <section id="dead" hidden>
+    <h2 id="deadby">Eaten</h2>
+    <p>Back in a moment, small again.</p>
+  </section>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="loading"><div class="coil"></div><p id="loadmsg">Hatching…</p></div>
+</div>
