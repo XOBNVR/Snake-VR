@@ -6,7 +6,7 @@ const pmod = (a, n) => ((a % n) + n) % n;
 
 const SKINS = {
   diamondback: {
-    label: 'Diamondback', swatch: ['#9a8763', '#3a2a1c', '#d8cba6'], keel: 1, rough: 0.66, crevice: hex(0x2a2119),
+    label: 'Diamondback', swatch: ['#9a8763', '#3a2a1c', '#d8cba6'], rowWin: 52, keel: 1, rough: 0.66, crevice: hex(0x2a2119),
     iris: [hex(0xd9b46a), hex(0x6e5426)], tongue: hex(0x1a1012),
     arm: { top: hex(0x94815f), under: hex(0xe0d5b6), band: hex(0x3d2c1e) },
     dorsal(cx, r, rnd, tf) {
@@ -42,7 +42,7 @@ const SKINS = {
     },
   },
   emerald: {
-    label: 'Emerald', swatch: ['#2f8a36', '#f1f3e6', '#e3d564'], keel: 0, rough: 0.56, crevice: hex(0x12301a),
+    label: 'Emerald', swatch: ['#2f8a36', '#f1f3e6', '#e3d564'], rowWin: 54, keel: 0, rough: 0.56, crevice: hex(0x12301a),
     iris: [hex(0xd8d6a0), hex(0x6f7a3c)], tongue: hex(0x1b1418),
     arm: { top: hex(0x2f8a36), under: hex(0xe3d564), band: hex(0x1f6a2b) },
     dorsal(cx, r, rnd, tf) {
@@ -66,7 +66,7 @@ const SKINS = {
     },
   },
   cobra: {
-    label: 'Cobra', swatch: ['#5f5a36', '#c9b877', '#191713'], keel: 0, rough: 0.5, crevice: hex(0x141210),
+    label: 'Cobra', swatch: ['#5f5a36', '#c9b877', '#191713'], rowWin: 44, keel: 0, rough: 0.5, crevice: hex(0x141210),
     iris: [hex(0x8c6b33), hex(0x2b1f12)], tongue: hex(0x0f0d0e), round: true,
     arm: { top: hex(0x5a5533), under: hex(0xd6c98f), band: hex(0x23211a) },
     dorsal(cx, r, rnd, tf) {
@@ -90,7 +90,7 @@ const SKINS = {
     },
   },
   coral: {
-    label: 'Coral', swatch: ['#c2281c', '#17130f', '#f0d24a'], keel: 0, rough: 0.46, crevice: hex(0x100c0a),
+    label: 'Coral', swatch: ['#c2281c', '#17130f', '#f0d24a'], rowWin: 60, keel: 0, rough: 0.46, crevice: hex(0x100c0a),
     iris: [hex(0x2a1c14), hex(0x0c0908)], tongue: hex(0x160d0e), round: true,
     arm: { top: hex(0xb9281d), under: hex(0xeed46a), band: hex(0x17130f) },
     band(r) { const q = pmod(r + 3, 20); return q < 10 ? 0 : (q < 13 ? 1 : (q < 17 ? 2 : 1)); },
@@ -112,7 +112,7 @@ const SKINS = {
     },
   },
   banana: {
-    label: 'Banana', swatch: ['#e9dccb', '#f0c23d', '#b9a48f'], keel: 0, rough: 0.5, crevice: hex(0x9c8672),
+    label: 'Banana', swatch: ['#e9dccb', '#f0c23d', '#b9a48f'], rowWin: 48, keel: 0, rough: 0.5, crevice: hex(0x9c8672),
     iris: [hex(0xb88a6a), hex(0x5a3528)], tongue: hex(0xb65868),
     arm: { top: hex(0xe6d6c2), under: hex(0xf6f1e8), band: hex(0xf0c23d) },
     dorsal(cx, r, rnd, tf) {

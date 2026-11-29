@@ -88,7 +88,7 @@ class World {
   }
   _inst(geo, mat, mats, shadow = true) { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length)); mats.forEach((x, i) => m.setMatrixAt(i, x)); m.count = mats.length; m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; this.group.add(m); return m; }
   _backrooms(seed, H) {
-    const rng = mulberry32(seed), R = this.half, CELL = 8, n = Math.round(2 * R / CELL), T = 0.3, DEEP = 1.6, walls = [], skirt = [], faces = [], spots = this.spawns = [];
+    const rng = mulberry32(seed), R = this.half, CELL = 8, n = Math.round(2 * R / CELL), T = 0.3, DEEP = 1.6, walls = [], skirt = [], faces = [], posts = new Set(), spots = this.spawns = [];
     this.ceil = H;
     // ---- nothing here is quite level: the floor has smooth dips and swells, the ceiling sags. Two height grids,
     // shared by the meshes and by every collision, so what you see is what you stand on. ----
@@ -117,11 +117,11 @@ class World {
     const put = (cx, cz, sx, sz, y0, y1, tint, solid = true) => { walls.push([cx, (y0 + y1) / 2, cz, sx, y1 - y0, sz, tint]); if (solid) this.addCollider(cx, (y0 + y1) / 2, cz, sx, y1 - y0, sz, true); };
     // a stretch of wall from u0 to u1 along one axis: whole, or with a ragged hole knocked through it
     const run = (side, fixed, u0, u1) => {
-      const tint = rng() < 0.12 ? 0.66 + rng() * 0.1 : (rng() < 0.1 ? 1.12 : 0.88 + rng() * 0.16), len = u1 - u0;
+      const tint = rng() < 0.12 ? 0.66 + rng() * 0.1 : (rng() < 0.1 ? 1.12 : 0.88 + rng() * 0.16), len = u1 - u0, HT = H + 0.002 + rng() * 0.008;
       const seg = (a, b, y0, y1) => side === 0 ? put(fixed, (a + b) / 2, T, b - a, y0, y1, tint) : put((a + b) / 2, fixed, b - a, T, y0, y1, tint);
       const whole = (a, b) => {
-        if (b - a < 0.05) return; seg(a, b, -DEEP, H);
-        if (side === 0) skirt.push([fixed, (0.12 - DEEP) / 2, (a + b) / 2, T + 0.05, DEEP + 0.12, b - a + 0.05, 1]); else skirt.push([(a + b) / 2, (0.12 - DEEP) / 2, fixed, b - a + 0.05, DEEP + 0.12, T + 0.05, 1]);
+        if (b - a < 0.05) return; seg(a, b, -DEEP, HT);
+        if (side === 0) skirt.push([fixed, (0.12 - DEEP) / 2, (a + b) / 2, T + 0.05, DEEP + 0.12, b - a, 1]); else skirt.push([(a + b) / 2, (0.12 - DEEP) / 2, fixed, b - a, DEEP + 0.12, T + 0.05, 1]);
         if (b - a > 1.5) faces.push([side, fixed, a, b]);
       };
       if (len > 3.2 && rng() < 0.3) {
@@ -129,7 +129,7 @@ class World {
         whole(u0, c - wd / 2); whole(c + wd / 2, u1);
         for (let q = 0; q < cols; q++) {       // the opening is taller in the middle and broken off unevenly
           const a = c - wd / 2 + q * wd / cols, b = a + wd / cols, mid = 1 - Math.abs((q + 0.5) / cols - 0.5) * 2, top = 0.75 + mid * (0.45 + rng() * 0.75) + rng() * 0.25, sill = rng() < 0.4 ? 0.1 + rng() * 0.28 : -0.2;
-          seg(a, b, top, H); seg(a, b, -DEEP, sill);
+          seg(a, b, top, HT); seg(a, b, -DEEP, sill);
         }
         for (let q = 0; q < 6; q++) {          // what was knocked out of it lies around
           const s = 0.08 + rng() * 0.2, u = c + (rng() - 0.5) * wd * 1.3, off = (rng() < 0.5 ? -1 : 1) * (0.3 + rng() * 0.9), x = side === 0 ? fixed + off : u, z = side === 0 ? u : fixed + off;
@@ -145,11 +145,18 @@ class World {
         if ((side === 0 && i === 0) || (side === 1 && j === 0)) continue;
         if (rng() < (hall ? 0.72 : 0.16)) continue;
         const gap = 3.6 + rng() * 1.3, where = Math.floor(rng() * 3), len = CELL - gap, pieces = where === 0 ? [[gap, CELL]] : where === 1 ? [[0, len]] : [[0, len / 2], [CELL - len / 2, CELL]];
-        for (const [a, b] of pieces) run(side, side === 0 ? x0 : z0, (side === 0 ? z0 : x0) + a - T / 2, (side === 0 ? z0 : x0) + b + T / 2);
+        for (const [a, b] of pieces) {
+          run(side, side === 0 ? x0 : z0, (side === 0 ? z0 : x0) + a, (side === 0 ? z0 : x0) + b);
+          if (a === 0) posts.add(i + ',' + j); if (b === CELL) posts.add(side === 0 ? i + ',' + (j + 1) : (i + 1) + ',' + j);
+        }
       }
-      if (i && j && rng() < (hall ? 0.5 : 0.14)) { put(x0, z0, 0.8, 0.8, -DEEP, H, 0.95); skirt.push([x0, (0.12 - DEEP) / 2, z0, 0.86, DEEP + 0.12, 0.86, 1]); }
+      if (i && j && rng() < (hall ? 0.5 : 0.14)) { put(x0, z0, 0.8, 0.8, -DEEP, H + 0.02, 0.95); skirt.push([x0, (0.13 - DEEP) / 2, z0, 0.88, DEEP + 0.13, 0.88, 1]); posts.delete(i + ',' + j); }
       if (rng() < 0.4) spots.push([x0 + CELL / 2 + (rng() - 0.5) * 2, z0 + CELL / 2 + (rng() - 0.5) * 2]);
     }
+    // Walls used to run a little past each corner so they would close up, which left two wallpapered surfaces lying in
+    // the same plane wherever pieces met: they flickered through each other. Now every piece stops at its corner and a
+    // square post, a finger's width proud of the walls, covers the joint. Nothing shares a plane any more.
+    for (const key of posts) { const [pi, pj] = key.split(',').map(Number), x = -R + pi * CELL, z = -R + pj * CELL; if (Math.abs(x) > R - 0.01 || Math.abs(z) > R - 0.01) continue; put(x, z, T + 0.03, T + 0.03, -DEEP, H + 0.012, 0.9); skirt.push([x, (0.14 - DEEP) / 2, z, T + 0.1, DEEP + 0.14, T + 0.1, 1]); }
     for (const [cx, cz, sx, sz] of [[0, -R - 0.5, 2 * R + 2, 1], [0, R + 0.5, 2 * R + 2, 1], [-R - 0.5, 0, 1, 2 * R + 2], [R + 0.5, 0, 1, 2 * R + 2]]) put(cx, cz, sx, sz, -DEEP, H + 30, 0.92);      // the outer walls
     const paper = this.mat.wall; paper.map.repeat.set(1, 1); paper.vertexColors = true;
     paper.normalMap = this._bump(256, (x, y) => (Math.abs(Math.abs((x % 32) - 16) - (y % 16) * 0.9) < 1.6 && y % 16 < 11 ? 0 : 0.55) + 0.45 * hash2(x * 3 + 1, y * 7 + 5), 1.1); paper.normalScale = new THREE.Vector2(0.6, -0.6);

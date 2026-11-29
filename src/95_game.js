@@ -82,7 +82,7 @@ const _om = new M4();
 
 // One snake in the arena: 'local' (this player), 'bot' (simulated here) or 'remote' (posed from the network).
 // ---- sound: everything is synthesised (noise through filters, a few oscillators), placed by distance and side ----
-const SFX_GAP = { slap: 0.07, splat: 0.07, orb: 0.03, whoosh: 0.12, hit: 0.05, hiss: 3, ui: 0.03, bones: 0.3 };
+const SFX_GAP = { slap: 0.07, splat: 0.07, orb: 0.03, hit: 0.05, hiss: 3, ui: 0.03, bones: 0.3 };
 class Sfx {
   constructor() { this.ctx = null; this.on = true; this.last = new Map(); this.ear = new V3(); this.right = new V3(1, 0, 0); this.combo = 0; this.comboAt = 0; }
   // browsers only let sound start from a tap or a key press
@@ -96,7 +96,7 @@ class Sfx {
     hum.gain.value = 0.045; lp.type = 'lowpass'; lp.frequency.value = 420; o1.type = 'sawtooth'; o1.frequency.value = 120; o2.type = 'sine'; o2.frequency.value = 60; o3.type = 'sine'; o3.frequency.value = 7350; g3.gain.value = 0.012;
     lfo.frequency.value = 0.13; lg.gain.value = 0.012; lfo.connect(lg); lg.connect(hum.gain);
     o1.connect(lp); o2.connect(lp); lp.connect(hum); o3.connect(g3); g3.connect(hum); hum.connect(out); for (const o of [o1, o2, o3, lfo]) o.start();
-    // Recorded sounds (CC0: squishes, swings, cloth, beads, bites) are baked into the page and decoded here.
+    // Recorded sounds (CC0: mud squelches and real slime for flesh, cloth, beads, bites) are baked into the page and decoded here.
     // Until they are ready, and for everything they do not cover, the synthesiser alone plays.
     this.smp = {};
     if (typeof SOUNDS !== 'undefined') for (const [name, b64] of Object.entries(SOUNDS)) {
@@ -132,13 +132,16 @@ class Sfx {
     switch (name) {
       case 'orb': { if (t - this.comboAt > 0.7) this.combo = 0; this.comboAt = t; const up = Math.pow(1.06, Math.min(12, this.combo++)) * (o.big ? 0.75 : 1); this._tone(d, t, 0.1, 'sine', 620 * up, 940 * up, 0.42); this._tone(d, t + 0.025, 0.12, 'triangle', 1240 * up, 1880 * up, 0.14); this._sample(d, 'bite', t, 1.1 * k, 0.3); break; }
       case 'slap': if (this._sample(d, 'step', t, 0.95 * k, 0.9)) this._tone(d, t, 0.08, 'sine', 120 * k, 52 * k, 0.3); else { this._noise(d, t, 0.06, 'lowpass', 950 * k, 180 * k, 0.7, 0.5); this._tone(d, t, 0.08, 'sine', 120 * k, 52 * k, 0.5); } break;
-      case 'whoosh': this._noise(d, t, 0.2, 'bandpass', 480 * k, 2600 * k, 1.3, this._sample(d, 'swing', t + 0.03, k, 0.8) ? 0.16 : 0.34, 0.06); break;
-      case 'hit': { const wet = this._sample(d, 'hit', t, k, 1); this._noise(d, t, 0.16, 'lowpass', 2800, 260, 0.8, wet ? 0.3 : 0.8); this._tone(d, t, 0.12, 'sawtooth', 190 * k, 58 * k, wet ? 0.18 : 0.3); this._noise(d, t, 0.05, 'bandpass', 3400, 1300, 3, 0.3); break; }
-      case 'hurt': this._tone(d, t, 0.26, 'sine', 230, 64, 0.6); this._noise(d, t, 0.12, 'lowpass', 900, 200, 0.7, 0.4); break;
-      case 'death': this._sample(d, 'gore', t, k, 1); this._sample(d, 'gore', t + 0.1, 0.85 * k, 0.9); this._sample(d, 'hit', t + 0.22, 0.8 * k, 0.7); this._noise(d, t, 0.7, 'lowpass', 3200, 110, 0.9, 0.6); this._tone(d, t, 0.6, 'sine', 95 * k, 34 * k, 0.8); for (let i = 0; i < 6; i++) this._noise(d, t + 0.04 + i * 0.055 + R() * 0.03, 0.07, 'bandpass', 500 + R() * 1100, 260, 2.5, 0.5); break;
+      case 'hit': { const wet = this._sample(d, 'hit', t, 0.9 * k, 1); this._sample(d, 'slush', t + 0.07, 0.9 * k, 0.55);      // a wet squelch, then the slop that follows it
+        this._noise(d, t, 0.16, 'lowpass', 2800, 260, 0.8, wet ? 0.3 : 0.8); this._tone(d, t, 0.12, 'sawtooth', 190 * k, 58 * k, wet ? 0.18 : 0.3); this._noise(d, t, 0.05, 'bandpass', 3400, 1300, 3, 0.3); break; }
+      case 'hurt': this._tone(d, t, 0.26, 'sine', 230, 64, 0.6); this._noise(d, t, 0.12, 'lowpass', 900, 200, 0.7, 0.4); this._sample(d, 'slush', t + 0.05, 0.8, 0.5); break;
+      case 'death':      // the body bursts, then flesh slides off the bones in a few long slushy pulls
+        this._sample(d, 'gore', t, 0.85 * k, 1); this._sample(d, 'gore', t + 0.12, 0.7 * k, 0.9); this._sample(d, 'hit', t + 0.24, 0.8 * k, 0.7);
+        this._sample(d, 'slush', t + 0.2, 0.8 * k, 0.8); this._sample(d, 'slush', t + 0.42, 0.7 * k, 0.65); this._sample(d, 'slush', t + 0.68, 0.62 * k, 0.5); this._sample(d, 'gore', t + 0.9, 0.6 * k, 0.35);
+        this._noise(d, t, 0.7, 'lowpass', 3200, 110, 0.9, 0.45); this._tone(d, t, 0.6, 'sine', 95 * k, 34 * k, 0.8); for (let i = 0; i < 6; i++) this._noise(d, t + 0.04 + i * 0.055 + R() * 0.03, 0.07, 'bandpass', 500 + R() * 1100, 260, 2.5, 0.5); break;
       case 'bones': this._sample(d, 'bones', t + 0.3, k, 0.8); this._sample(d, 'bones', t + 0.48, 0.85 * k, 0.6); this._sample(d, 'bones', t + 0.7, 1.15 * k, 0.4);
         for (let i = 0, at = t + 0.28; i < 9; i++, at += 0.035 + R() * 0.08) { const f = (1300 + R() * 2600) * k; this._noise(d, at, 0.03, 'bandpass', f, f * 0.8, 10, 0.5, 0.002); this._tone(d, at, 0.03, 'triangle', f * 0.5, f * 0.42, 0.16, 0.002); } break;
-      case 'splat': if (!this._sample(d, 'splat', t, 1, 0.8)) this._noise(d, t, 0.07, 'lowpass', 1500, 240, 0.9, 0.34); break;
+      case 'splat': if (!this._sample(d, 'splat', t, 0.92, 0.85)) this._noise(d, t, 0.07, 'lowpass', 1500, 240, 0.9, 0.34); break;
       case 'jump': this._noise(d, t, 0.2, 'bandpass', 280 * k, 1200 * k, 0.8, 0.3, 0.05); break;
       case 'boost': this._noise(d, t, 0.32, 'highpass', 2400, 5200, 0.7, 0.14, 0.05); break;
       case 'spawn': this._tone(d, t, 0.24, 'sine', 330, 660, 0.28, 0.02); this._tone(d, t + 0.09, 0.3, 'sine', 495, 990, 0.2, 0.02); break;
@@ -201,11 +204,11 @@ class Gore {
       for (let k = 0; k < 2; k++) { const v = out(t.p, 3.2, 2.2); this.chunk(t.p.x, t.p.y, t.p.z, v.x, v.y, v.z, r * (0.5 + 0.5 * R()), r * (0.4 + 0.4 * R()), r * (0.5 + 0.7 * R()), _gcol.set(k ? sw[Math.floor(R() * 2)] : meat[Math.floor(R() * 3)]).multiplyScalar(k ? 0.75 : 1)); }
       for (let k = 0; k < 6; k++) { const v = out(t.p, 4.2, 3.2); this.drop(t.p.x, t.p.y, t.p.z, v.x, v.y, v.z, (0.008 + 0.017 * R()) * S); }
     }
-    if (av.started) for (let k = 2; k < TAIL_N; k += 2) {       // and down the tail: skin and meat come away in lumps, the bones stay where they are
+    if (av.started) for (let k = 2, st = Math.max(2, Math.round(av.tail.n / 15)); k < av.tail.n; k += st) {       // and down the tail: skin and meat come away in lumps, the bones stay where they are
       const a = av.tailWorld(k, _gc); if (!ok(a)) continue; const r = av.tail.rw[k] * S;
       for (let j = 0; j < 2; j++) { const v = out(a, 2.6, 1.7); this.chunk(a.x, a.y + r, a.z, v.x, v.y, v.z, r * (0.5 + 0.5 * R()), r * (0.35 + 0.35 * R()), r * (0.7 + 0.9 * R()), _gcol.set(j ? sw[(k >> 1) & 1] : meat[Math.floor(R() * 3)]).multiplyScalar(j ? 0.75 : 1)); }
       for (let j = 0; j < 3; j++) { const w = out(a, 2.6, 1.8); this.drop(a.x, a.y + r, a.z, w.x, w.y, w.z, (0.007 + 0.013 * R()) * S); }
-      if ((k & 3) === 0) this.stain(a.x, a.z, r * (3 + 3 * R()), 1.2);
+      if ((k / st & 1) === 0) this.stain(a.x, a.z, r * (3 + 3 * R()), 1.2);
     }
   }
   update(dt, now) {
@@ -260,13 +263,15 @@ class Corpses {
   }
   drop(from) {
     if (!this.pool.length) return; const c = this.pool[this.next++ % this.pool.length];
-    if (!c.av.takeOver(from)) return; c.t = 0; c.still = false; c.av.boneMat.opacity = 1; c.av.bonesMesh.castShadow = true; c.av.root.visible = true;
+    if (!c.av.takeOver(from)) return; c.t = 0; c.still = false; c.av.boneMat.opacity = 1; c.av.bonesMesh.castShadow = c.av.spineMesh.castShadow = true; c.av.root.visible = true;
   }
   update(dt) {
+    // have the skeleton for each living snake's length ready (built a little at a time) before it is needed
+    if (this.pool.length) for (const s of this.game.snakes.values()) if (s.alive && s.avatar.started) spineGeometry(this.pool[0].av.B, spineLevel(s.avatar.stretch));
     for (const c of this.pool) {
       if (!c.av.root.visible) continue; c.t += dt;
       const left = AR.corpseSits + AR.corpseFade - c.t; if (left <= 0) { c.av.root.visible = false; c.av.limp = null; continue; }
-      if (left < AR.corpseFade) { c.av.boneMat.opacity = left / AR.corpseFade; c.av.bonesMesh.castShadow = false; }
+      if (left < AR.corpseFade) { c.av.boneMat.opacity = left / AR.corpseFade; c.av.bonesMesh.castShadow = c.av.spineMesh.castShadow = false; }
       if (c.still) continue;      // once it has settled it only needs drawing
       c.av.update(dt, null, this.game.world); c.still = c.t > 6;
     }
@@ -319,7 +324,6 @@ class Snake {
       this.clawT[i] = Math.max(0, this.clawT[i] - dt);
       if (xr) { if (_ga.copy(v).sub(this.player.vel).length() > 1.7 * Math.sqrt(this.S)) this.clawT[i] = 0.12; }
       else if (this.mode !== 'remote' && (this.gait.clawBits >> i) & 1) this.clawT[i] = 0.05;
-      if (!was && this.clawT[i] > 0) sfx.play('whoosh', p, { size: this.S, key: this.id + i });
       // a palm coming down on something: the footstep of a snake that walks on its hands
       const down = this.mode === 'remote' ? p.y < 0.16 * this.S && v.y > -0.3 && this.fell[i] : this.player.loco[i].colliding;
       if (down && !this.stuck[i] && this.alive) sfx.play('slap', p, { size: this.S, vol: this === this.game.me ? 0.5 : 0.8, key: this.id + i });
@@ -468,7 +472,7 @@ class Game {
       const So = o.S, reach = snakeLen(o.score) + 2; if (Math.abs(o.head.x - h.x) > reach || Math.abs(o.head.z - h.z) > reach) continue;
       if (h.distanceTo(o.head) < rH + 0.1 * So && s.score < o.score) return o;
       if (h.distanceTo(o.avatar.chestW) < rH + 0.075 * So) return o;
-      const rw = o.avatar.tail.rw; for (let k = 1; k <= TAIL_N; k++) if (h.distanceTo(o.avatar.tailWorld(k, _gb)) < rH + rw[k] * So * 0.95) return o;
+      const rw = o.avatar.tail.rw, nt = o.avatar.tail.n; for (let k = 1; k <= nt; k++) if (h.distanceTo(o.avatar.tailWorld(k, _gb)) < rH + rw[k] * So * 0.95) return o;
     }
     return null;
   }
@@ -527,7 +531,7 @@ class Game {
   _fall(s) { if (!s.pose || !s.avatar.started) return; this.gore.burst(s.avatar, _gc.copy(s.head), s.S, s.skinKey); this.corpses.drop(s.avatar); const near = s === this.me ? null : _gd.copy(s.head); this.sfx.play('death', near, { size: s.S, key: s.id }); this.sfx.play('bones', near, { size: s.S, key: s.id }); }
   _die(s, by, clawed) {
     const n = 16, val = Math.max(1, Math.round(0.6 * s.score / n)), t = [];
-    for (let i = 0; i < n; i++) { const p = i === 0 ? s.head : s.avatar.tailWorld(Math.min(TAIL_N, 1 + Math.floor(i * TAIL_N / n)), _gb); t.push(Math.round((p.x + (Math.random() - 0.5) * 0.3) * 10), Math.round((p.z + (Math.random() - 0.5) * 0.3) * 10)); }
+    for (let i = 0; i < n; i++) { const p = i === 0 ? s.head : s.avatar.tailWorld(Math.min(s.avatar.tail.n, 1 + Math.floor(i * s.avatar.tail.n / n)), _gb); t.push(Math.round((p.x + (Math.random() - 0.5) * 0.3) * 10), Math.round((p.z + (Math.random() - 0.5) * 0.3) * 10)); }
     const rec = { i: s.id, q: s.seq, v: val, t, w: by ? by.name : '', g: clawed ? 1 : 0, c: this.now }; this.drops.push(rec);
     this._fall(s);
     for (let i = 0; i < n; i++) this.orbs.addDrop(s.id + ':' + s.seq + ':' + i, t[2 * i] / 10, t[2 * i + 1] / 10, val, this.now);
@@ -565,7 +569,7 @@ class Game {
     let avoid = 0; const look = 1.7 * S;
     for (const o of this.snakes.values()) {      // someone's body ahead: steer to the side it is not on (but not off the head and chest of its prey)
       if (o === s || !o.alive || !o.pose) continue; if (Math.hypot(o.head.x - h.x, o.head.z - h.z) > snakeLen(o.score) + look) continue;
-      for (let k = o === ai.prey ? 6 : 0; k <= TAIL_N; k += 2) { const p = k === 0 ? o.avatar.chestW : o.avatar.tailWorld(k, _gb), dx = p.x - h.x, dz = p.z - h.z, ahead = dx * f.x + dz * f.z, side = dx * f.z - dz * f.x; if (ahead > 0 && ahead < look && Math.abs(side) < 0.4 * S + 0.2) avoid += (side > 0 ? 1 : -1) * (1 - ahead / look) * 1.4; }
+      for (let k = o === ai.prey ? 6 : 0, nt = o.avatar.tail.n; k <= nt; k += 2) { const p = k === 0 ? o.avatar.chestW : o.avatar.tailWorld(k, _gb), dx = p.x - h.x, dz = p.z - h.z, ahead = dx * f.x + dz * f.z, side = dx * f.z - dz * f.x; if (ahead > 0 && ahead < look && Math.abs(side) < 0.4 * S + 0.2) avoid += (side > 0 ? 1 : -1) * (1 - ahead / look) * 1.4; }
     }
     // the body clears about a quarter of its size; anything taller in the way is a wall
     const blocked = (ang, d) => { for (const w of [-0.3, 0, 0.3]) { const x = h.x + Math.sin(yaw + ang) * d + Math.cos(yaw + ang) * w * S, z = h.z + Math.cos(yaw + ang) * d - Math.sin(yaw + ang) * w * S; if (Math.abs(x) > AR.half - 1 || Math.abs(z) > AR.half - 1 || this.world.topAt(x, z, 0.12 * S) - this.world.floorAt(x, z) > 0.24 * S) return true; } return false; };

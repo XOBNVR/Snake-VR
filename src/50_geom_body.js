@@ -76,7 +76,7 @@ function buildBodyGeometry(B) {
   for (let s = 0.012 + 0.0043; s < S_SEAM - 0.0062; s += 0.0043) hs.push(s);
   let iC = 0; hs.forEach((s, i) => { if (Math.abs(s - S_CORNER) < Math.abs(hs[iC] - S_CORNER)) iC = i; }); hs[iC] = S_CORNER;
   const bs = [S_SEAM];
-  for (let s = S_SEAM; ;) { s += s < 1.75 ? 0.026 : (s < L - 0.35 ? 0.04 : 0.03); if (s > L - 0.012) break; bs.push(s); }
+  for (let s = S_SEAM; ;) { s += 0.026; if (s > L - 0.012) break; bs.push(s); }      // (rings as close down the tail as along the body: a grown tail is stretched up to 3.4 times, and its curves should stay round)
   bs.push(L - 0.004);
 
   const jawW = (s, u, lower) => {

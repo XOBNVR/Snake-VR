@@ -150,7 +150,7 @@ function scaleHeight(ventral, dx, dy, e, fy, keel) {
 
 // ---- bone layout along the centreline -------------------------------------
 const S_N3 = 0.30, S_N2 = 0.38, S_C0 = 0.46, S_C1 = 0.60, S_SHOULDER = 0.52;
-const TAIL_N = 30, TAIL_SEG = (L - S_C1) / TAIL_N;
+const TAIL_N = 60, TAIL_SEG = (L - S_C1) / TAIL_N;
 // Segments in s order; a ring is weighted to its segment and blends half-way into each neighbour.
 const CL_SEGS = [{ name: 'Head', a: S_HEAD - 0.045, b: S_HEAD }, { name: 'Neck_03', a: S_HEAD, b: S_N3 }, { name: 'Neck_02', a: S_N3, b: S_N2 }, { name: 'Neck_01', a: S_N2, b: S_C0 }, { name: 'Chest', a: S_C0, b: S_C1 }];
 for (let k = 1; k <= TAIL_N; k++) CL_SEGS.push({ name: 'Tail_' + String(k).padStart(2, '0'), a: S_C1 + (k - 1) * TAIL_SEG, b: S_C1 + k * TAIL_SEG });

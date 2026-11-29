@@ -35,7 +35,7 @@ async function main() {
   $('#loading').hidden = true; PAINT_BUDGET = 6;       // from here on, building a skin must not stall the picture
 
   // tail particle markers for the collider view
-  const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xe2a23b, wireframe: true }), TAIL_N + 1);
+  const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xe2a23b, wireframe: true }), TAIL_SIM_MAX + 1);
   dots.frustumCulled = false; world.debug.add(dots);
   const dm = new M4(), dq = new Q4(), dp = new V3(), ds = new V3();
 
@@ -153,7 +153,7 @@ async function main() {
         camera.position.add(dp); controls.target.add(dp); controls.update();
       }
       if (world.debug.visible) {
-        for (let k = 0; k <= TAIL_N; k++) { avatar.tailWorld(k, dp); dm.compose(dp, dq, ds.setScalar(avatar.tail.rw[k])); dots.setMatrixAt(k, dm); }
+        for (let k = 0; k <= avatar.tail.n; k++) { avatar.tailWorld(k, dp); dm.compose(dp, dq, ds.setScalar(avatar.tail.rw[k] * avatar.size)); dots.setMatrixAt(k, dm); } dots.count = avatar.tail.n + 1;
         dots.instanceMatrix.needsUpdate = true;
       }
       if ((n++ & 7) === 0 && readout) {

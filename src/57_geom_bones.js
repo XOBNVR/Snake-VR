@@ -51,7 +51,7 @@ function boneTextures() {
   })());
 }
 
-function buildBonesGeometry(B, arms) {
+function boneKit() {
   const mb = new MeshBuilder(), t = new V3(), d = new V3(), c = new V3(), ax = new V3(), u = new V3(), v = new V3(), q = new V3(), cv = new V3();
   const TILE = 0.075;                                                 // metres of bone one tile of the texture covers
   const BONE = [1, 0.98, 0.95], GORE = [0.4, 0.05, 0.045], HORN = [0.2, 0.15, 0.11], SEAM = [0.2, 0.14, 0.09], TOOTH = [1.18, 1.16, 1.12];
@@ -83,6 +83,11 @@ function buildBonesGeometry(B, arms) {
     const col = tone(seed), at = f => P(lerp(a.x, b.x, f), lerp(a.y, b.y, f), lerp(a.z, b.z, f)), wm = f => (f < 0.5 ? wa : wb);
     bar([[at(0), r * knob * 0.7, r * knob * 0.7, wa], [at(0.07), r * knob, r * knob * 0.92, wa], [at(0.2), r * 0.92, r * 0.85, wm(0.2)], [at(0.5), r * 0.8, r * 0.76, wm(0.49)], [at(0.8), r * 0.9, r * 0.84, wm(0.8)], [at(0.93), r * knob * 0.95, r * knob * 0.9, wb], [at(1), r * knob * 0.66, r * knob * 0.66, wb]], n, col);
   };
+
+  return { mb, t, d, c, ax, u, v, q, cv, TILE, BONE, GORE, HORN, SEAM, TOOTH, tone, shade, P, bell, frame, bar, rod, longBone };
+}
+function buildBonesGeometry(B, arms) {
+  const { mb, t, d, c, ax, u, v, q, cv, TILE, BONE, GORE, HORN, SEAM, TOOTH, tone, shade, P, bell, frame, bar, rod, longBone } = boneKit();
 
   // ---- skull ----
   // Cranium: a thin shell a little inside the skin, shaped like the real thing: an upturned snout with open nostrils,
@@ -171,34 +176,6 @@ function buildBonesGeometry(B, arms) {
   }
   bar([[chin[0], 0.003, 0.003, JW], [P(0, chin[0].y - 0.0005, chin[0].z + 0.0015), 0.0036, 0.0034, JW], [chin[1], 0.003, 0.003, JW]], 5, BONE);       // the two halves of the jaw meet at the chin
 
-  // ---- spine: one unbroken column from the back of the skull to the tail tip, pinched into vertebrae ----
-  const DS = 0.036, S0 = S_HEAD - 0.012, S1 = L - 0.012, NV = Math.floor((S1 - S0) / DS), NT = 7, spine = [], rvAt = s => (0.2 * wKey(s) + 0.0024) * (0.35 + 0.65 * smooth(L, L * 0.72, s));
-  for (let i = 0; i <= NV * 4; i++) {
-    const s = S0 + i * DS / 4, ph = (i % 4) / 4, joint = i % 4 === 0, r = rvAt(s) * (0.76 + 0.34 * Math.pow(Math.abs(Math.cos(Math.PI * ph)), 1.6)), w = clWeights(s, B), col = shade(tone(200 + Math.floor(i / 4)), joint ? 0.62 : 1);
-    clPos(s, c); clFrame(s, t, d); const ids = [];
-    for (let j = 0; j <= NT; j++) { const a = j / NT * 6.28318, cs = Math.cos(a), sn = Math.sin(a); ids.push(mb.vert(c.x + sn * r, c.y + d.y * cs * r, c.z + d.z * cs * r, j / NT, s / TILE, w, col)); }
-    spine.push(ids);
-  }
-  for (let i = 0; i < spine.length - 1; i++) for (let j = 0; j < NT; j++) mb.quad(spine[i][j], spine[i + 1][j], spine[i + 1][j + 1], spine[i][j + 1]);
-  { clPos(S0 - 0.004, c); const a = mb.vert(c.x, c.y, c.z, 0.5, 0, HW, BONE); clPos(S1 + 0.01, c); const b = mb.vert(c.x, c.y, c.z, 0.5, 0, clWeights(S1, B), BONE); const e = spine.length - 1; for (let j = 0; j < NT; j++) { mb.tri(a, spine[0][j + 1], spine[0][j]); mb.tri(b, spine[e][j], spine[e][j + 1]); } }
-  // on every vertebra: a blade standing on its back, and a rib each side growing out of it and round the body wall
-  for (let n = 0; n < NV; n++) {
-    const s = S0 + (n + 0.5) * DS; clPos(s, c); clFrame(s, t, d); const w = clWeights(s, B), W = wKey(s), col = tone(200 + n), rv = rvAt(s), taper = smooth(L - 0.03, L * 0.62, s);
-    const at = (lat, upv, alongv) => P(c.x + lat, c.y + d.y * upv + t.y * alongv, c.z + d.z * upv + t.z * alongv);
-    bar([[at(0, rv * 0.5, -DS * 0.1), rv * 0.55, DS * 0.26, w], [at(0, rv + 0.22 * htKey(s), DS * 0.12), rv * 0.32, DS * 0.2, w], [at(0, rv + 0.4 * htKey(s), DS * 0.34), rv * 0.1, DS * 0.07, w]], 4, col);
-    if (s < 0.235 || taper < 0.1) continue;
-    for (const sg of [1, -1]) {
-      // a curved blade: thick where it leaves the vertebra, sweeping out to the body wall, back a little, and round under the belly
-      const pts = [], NR = 9, reach = 0.55 + 0.45 * taper;
-      for (let i = 0; i <= NR; i++) {
-        const f = i / NR, ph = lerp(0.85, 2.72, Math.pow(f, 0.85)), cs = Math.cos(ph), sn = Math.sin(ph), H = (cs >= 0 ? htKey(s) : hbKey(s)) * 0.86, g = smooth(-0.05, 0.42, f);
-        const lat = sg * lerp(rv * 0.7, sn * W * 0.88 * reach, g), upv = lerp(rv * 0.35, cs * H, g), rr = lerp(0.0056, 0.0017, Math.pow(f, 0.75)) * (0.45 + 0.55 * taper) * (0.62 + W * 6);
-        pts.push([at(lat, upv, DS * 0.55 * f * f), rr * (i ? 1 : 1.25), rr * 0.7, w]);
-      }
-      bar(pts, 5, col);
-    }
-  }
-
   // ---- shoulders and arms: a girdle off the spine, one bone above the elbow, two below, wrist, palm, fingers, claws ----
   clPos(S_SHOULDER, c); clFrame(S_SHOULDER, t, d); const CW = clWeights(S_SHOULDER, B), mid = P(c.x, c.y + d.y * 0.004, c.z + d.z * 0.004);
   for (const a of arms) {
@@ -218,6 +195,60 @@ function buildBonesGeometry(B, arms) {
         if (i === f.len.length - 1) { const dir = q.subVectors(J[i + 1], J[i]).normalize().clone(), e = J[i + 1]; bar([[e, f.rad[i + 1] * 0.52, f.rad[i + 1] * 0.44, bw], [P(e.x + dir.x * 0.014, e.y + dir.y * 0.014 - 0.003, e.z + dir.z * 0.014), f.rad[i + 1] * 0.36, f.rad[i + 1] * 0.26, bw], [P(e.x + dir.x * 0.03, e.y + dir.y * 0.03 - 0.013, e.z + dir.z * 0.03), 0.0005, 0.0004, bw]], 5, HORN); }      // the claw outlasts the finger
       }
     });
+  }
+  return mb.build();
+}
+
+// ---- spine and ribs: one unbroken column from the back of the skull to the tail tip, pinched into vertebrae ----
+// A grown snake is longer because its tail bones stretch. Its skeleton should not have longer vertebrae, it should
+// have more of them, so this part is built for a given stretch: vertebrae are spaced evenly along the tail as it will
+// be once stretched (and squeezed lengthwise in the rest pose by the same amount the tail bones will pull them out).
+const SPINE_STEP = 0.25;                                   // stretch levels the spine is built for
+const spineLevel = st => Math.max(0, Math.round((st - 1) / SPINE_STEP));
+const SPINE_GEO = new Map();
+function spineGeometry(B, level) {
+  if (!SPINE_GEO.has(level)) SPINE_GEO.set(level, buildSpineGeometry(B, 1 + level * SPINE_STEP).then(g => (SPINE_GEO.get(level).geo = g, g)));
+  return SPINE_GEO.get(level);
+}
+async function buildSpineGeometry(B, st) {
+  const { mb, t, d, c, TILE, BONE, tone, shade, P, bar } = boneKit(), HW = [[B.Head, 1]];
+  const DS = 0.036, S0 = S_HEAD - 0.012, S1 = L - 0.012, NT = 7, rvAt = s => (0.2 * wKey(s) + 0.0024) * (0.35 + 0.65 * smooth(L, L * 0.72, s));
+  // how much each stretch of the tail is pulled out (as in TailSim), and arc length along it once pulled out
+  const uOf = s => (s - S_C1) / (L - S_C1), extra = (st - 1) / (1 - (TAIL_U0 + TAIL_U1) / 2), ks = s => 1 + extra * smooth(TAIL_U0, TAIL_U1, uOf(s));
+  const NB = 800, sg = new Float64Array(NB + 1), sAt = i => lerp(S0, S1, i / NB);
+  for (let i = 1; i <= NB; i++) sg[i] = sg[i - 1] + ks(sAt(i - 0.5)) * (sAt(i) - sAt(i - 1));
+  let hint = 0; const sOf = x => { if (x <= 0) return S0; while (hint > 0 && sg[hint] > x) hint--; while (hint < NB - 1 && sg[hint + 1] < x) hint++; return lerp(sAt(hint), sAt(hint + 1), clamp((x - sg[hint]) / (sg[hint + 1] - sg[hint]), 0, 1)); };
+  const NV = Math.floor(sg[NB] / DS), spine = [];
+  for (let i = 0; i <= NV * 4; i++) {
+    const s = sOf(i * DS / 4), ph = (i % 4) / 4, joint = i % 4 === 0, r = rvAt(s) * (0.76 + 0.34 * Math.pow(Math.abs(Math.cos(Math.PI * ph)), 1.6)), w = clWeights(s, B), col = shade(tone(200 + Math.floor(i / 4)), joint ? 0.62 : 1);
+    clPos(s, c); clFrame(s, t, d); const ids = [];
+    for (let j = 0; j <= NT; j++) { const a = j / NT * 6.28318, cs = Math.cos(a), sn = Math.sin(a); ids.push(mb.vert(c.x + sn * r, c.y + d.y * cs * r, c.z + d.z * cs * r, j / NT, i * DS / 4 / TILE, w, col)); }
+    spine.push(ids);
+    if ((i & 63) === 63 && overBudget()) await nextFrame();
+  }
+  const sEnd = sOf(NV * DS);
+  for (let i = 0; i < spine.length - 1; i++) for (let j = 0; j < NT; j++) mb.quad(spine[i][j], spine[i + 1][j], spine[i + 1][j + 1], spine[i][j + 1]);
+  { clPos(S0 - 0.004, c); const a = mb.vert(c.x, c.y, c.z, 0.5, 0, HW, BONE); clPos(Math.min(L, sEnd + 0.01 / ks(sEnd)), c); const b = mb.vert(c.x, c.y, c.z, 0.5, 0, clWeights(sEnd, B), BONE); const e = spine.length - 1; for (let j = 0; j < NT; j++) { mb.tri(a, spine[0][j + 1], spine[0][j]); mb.tri(b, spine[e][j], spine[e][j + 1]); } }
+  // on every vertebra: a blade standing on its back, and a rib each side growing out of it and round the body wall
+  for (let n = 0; n < NV; n++) {
+    const s = sOf((n + 0.5) * DS), k = ks(s); clPos(s, c); clFrame(s, t, d); const w = clWeights(s, B), W = wKey(s), col = tone(200 + n), rv = rvAt(s), taper = smooth(L - 0.03, L * 0.62, s), v0 = mb.count;
+    const at = (lat, upv, alongv) => P(c.x + lat, c.y + d.y * upv + t.y * alongv, c.z + d.z * upv + t.z * alongv);
+    bar([[at(0, rv * 0.5, -DS * 0.1), rv * 0.55, DS * 0.26, w], [at(0, rv + 0.22 * htKey(s), DS * 0.12), rv * 0.32, DS * 0.2, w], [at(0, rv + 0.4 * htKey(s), DS * 0.34), rv * 0.1, DS * 0.07, w]], 4, col);
+    if (s >= 0.235 && taper >= 0.1) for (const sgn of [1, -1]) {
+      // a curved blade: thick where it leaves the vertebra, sweeping out to the body wall, back a little, and round under the belly
+      const pts = [], NR = 9, reach = 0.55 + 0.45 * taper;
+      for (let i = 0; i <= NR; i++) {
+        const f = i / NR, ph = lerp(0.85, 2.72, Math.pow(f, 0.85)), cs = Math.cos(ph), sn = Math.sin(ph), H = (cs >= 0 ? htKey(s) : hbKey(s)) * 0.86, g = smooth(-0.05, 0.42, f);
+        const lat = sgn * lerp(rv * 0.7, sn * W * 0.88 * reach, g), upv = lerp(rv * 0.35, cs * H, g), rr = lerp(0.0056, 0.0017, Math.pow(f, 0.75)) * (0.45 + 0.55 * taper) * (0.62 + W * 6);
+        pts.push([at(lat, upv, DS * 0.55 * f * f), rr * (i ? 1 : 1.25), rr * 0.7, w]);
+      }
+      bar(pts, 5, col);
+    }
+    if (k > 1.001) {        // squeeze this vertebra along the tail by as much as the tail will stretch it
+      const p = mb.p, e = 1 - 1 / k;
+      for (let i = v0 * 3; i < p.length; i += 3) { const a = (p[i] - c.x) * t.x + (p[i + 1] - c.y) * t.y + (p[i + 2] - c.z) * t.z; p[i] -= t.x * a * e; p[i + 1] -= t.y * a * e; p[i + 2] -= t.z * a * e; }
+    }
+    if ((n & 7) === 7 && overBudget()) await nextFrame();
   }
   return mb.build();
 }

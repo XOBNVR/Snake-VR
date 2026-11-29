@@ -42,6 +42,7 @@ class PlayerRig {
   turn(T, angle) {
     const rig = this.rig, head = this.toWorld(T.head.pos, this.t[0]);
     rig.position.sub(head).applyAxisAngle(_up, angle).add(head); rig.rotation.y += angle; rig.updateMatrixWorld(true);
+    if (this.avatar.snapTurn) this.avatar.snapTurn(angle, head);
     // (the body keeps flying the way it was going: only the memory of hand speed, which is kept in play-space terms, turns)
     this.avg.applyAxisAngle(_up, angle); for (const h of this.hist) h.applyAxisAngle(_up, angle);
     this.lastPos.copy(rig.position); for (const l of this.loco) { l.init = false; l.was = false; }
@@ -166,7 +167,7 @@ class PlayerRig {
     const av = this.avatar, tail = av.tail, arm = { palm: av.arms[s].palmW }, S = this.size; if (!av.arms[s].palm) return;
     if (on && !this.pins[s]) {
       let best = -1, bd = 0.14 * S;
-      for (let k = 3; k <= TAIL_N; k++) { const dd = av.tailWorld(k, this.t[2]).distanceTo(arm.palm); if (dd < bd) { bd = dd; best = k; } }
+      for (let k = 3; k <= tail.n; k++) { const dd = av.tailWorld(k, this.t[2]).distanceTo(arm.palm); if (dd < bd) { bd = dd; best = k; } }
       if (best > 0) { this.pins[s] = { k: best, x: 0, y: 0, z: 0 }; tail.pins.push(this.pins[s]); }
     } else if (!on && this.pins[s]) { const i = tail.pins.indexOf(this.pins[s]); if (i >= 0) tail.pins.splice(i, 1); this.pins[s] = null; }
     if (this.pins[s]) { this.pins[s].x = arm.palm.x; this.pins[s].y = arm.palm.y - 0.03 * S; this.pins[s].z = arm.palm.z; }
@@ -290,7 +291,7 @@ class VirtualPlayer {
   _handles() {
     const out = [], av = this.avatar;
     av.arms.forEach((arm, i) => { if (arm.palm) out.push({ kind: 'hand', i, p: arm.palmW.clone() }); });
-    for (let k = 4; k <= TAIL_N; k++) out.push({ kind: 'tail', k, p: av.tailWorld(k, new V3()) });
+    for (let k = 4; k <= av.tail.n; k++) out.push({ kind: 'tail', k, p: av.tailWorld(k, new V3()) });
     return out;
   }
   _ray(e) { const r = this.stage.renderer.domElement.getBoundingClientRect(); _ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); _rc.setFromCamera(_ndc, this.stage.camera); return r; }

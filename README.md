@@ -45,5 +45,5 @@ Everything was tested in a headless browser: scripted locomotion, a two-minute b
 
 - Hand locomotion is a JavaScript port of the open-source [GorillaLocomotion](https://github.com/Another-Axiom/GorillaLocomotion) `Player.cs` (MIT, copyright 2021 Another-Axiom); its licence is in `tools/GorillaLocomotion-LICENSE.txt`.
 - [three.js](https://threejs.org) r160 (MIT), loaded from jsDelivr.
-- Recorded sounds are CC0 from OpenGameArt: [Squish Sounds Effects](https://opengameart.org/content/squish-sounds-effects) and [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack). Everything else you hear is synthesised in the page.
+- Recorded sounds are CC0 from OpenGameArt: the fleshy hits, splats and slushes come from rubberduck's [25 CC0 mud sfx](https://opengameart.org/content/25-cc0-mud-sfx) and [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx), the rest from the [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack). Everything else you hear is synthesised in the page.
 - Models, textures and the map are generated in code.

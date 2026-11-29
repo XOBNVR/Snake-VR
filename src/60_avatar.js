@@ -4,23 +4,81 @@
 // (slides along its length, grips sideways) and a squash spring per segment.
 // ---------------------------------------------------------------------------
 const _mid = [0, 0, 0];
+// The tail is simulated as a chain of particles whose spacing stays about the same in the world as the snake grows.
+// (It used to be a fixed 30 links that stretched with the tail: on a long snake each link was over a metre, wider than
+// the walls, so links straddled walls and snagged, and the tail bent only at 30 corners.) The links next to the body
+// keep their sculpted length: they are the muscle that holds the body's curve down to the ground. Behind them the
+// extra length ramps in, and the chain gets more links to cover it.
+const TAIL_SIM_MAX = 48, TAIL_LINK = 1.4 / 30, TAIL_U0 = 6 / 30, TAIL_U1 = 11 / 30;
 class TailSim {
-  constructor(n, rest, radWall, radFloor, bindDir) {
-    this.n = n; this.rest = rest; this.rw = radWall; this.rf = radFloor; this.bindDir = bindDir;
-    this.p = new Float32Array((n + 1) * 3); this.pp = new Float32Array((n + 1) * 3);
-    this.sq = new Float32Array(n + 1); this.sqv = new Float32Array(n + 1); this.onGround = new Float32Array(n + 1); this.ema = new Float32Array(n + 1);
-    this.pins = []; this.kin = []; this.acc = 0; this.stretch = 1; this.pinScale = 1; this.root = new V3(); this.rootPrev = new V3(); this.first = true;
-    this.ks = new Float32Array(n + 1).fill(1);       // how much each link is stretched
+  // tab: the bind tail sampled densely from the chest back (tab.s, tab.pos, tab.ell = arc length so far, tab.nb samples)
+  constructor(tab) {
+    const N = TAIL_SIM_MAX + 1;
+    this.tab = tab; this.n = 0;
+    this.p = new Float32Array(N * 3); this.pp = new Float32Array(N * 3);
+    this.sq = new Float32Array(N); this.sqv = new Float32Array(N); this.onGround = new Float32Array(N); this.ema = new Float32Array(N);
+    this.u = new Float32Array(N); this.rest = new Float32Array(N); this.ks = new Float32Array(N).fill(1); this.rw = new Float32Array(N); this.rf = new Float32Array(N); this.bindDir = new Float32Array(N * 3);
+    this.pins = []; this.kin = []; this.acc = 0; this.stretch = 0; this.pinScale = 1; this.root = new V3(); this.rootPrev = new V3(); this.first = true;
+    this.setStretch(1);
   }
-  // A grown tail is `st` times its sculpted length. The links next to the body keep their own length: they are the
-  // muscle that holds the body's curve down to the ground, and stretched they would aim under the floor and fight it
-  // (the whole front of the tail shook). The links behind them share out the extra length.
+  // bind position at tail parameter u (0 = where the tail leaves the chest, 1 = tip)
+  bindAt(u, out) {
+    const T = this.tab, x = clamp(u, 0, 1) * T.nb, i = Math.min(T.nb - 1, Math.floor(x)), f = x - i, a = i * 3, b = a + 3, P = T.pos;
+    return out.set(P[a] + (P[b] - P[a]) * f, P[a + 1] + (P[b + 1] - P[a + 1]) * f, P[a + 2] + (P[b + 2] - P[a + 2]) * f);
+  }
+  // A grown tail is `st` times its sculpted length.
   setStretch(st) {
-    if (st === this.stretch) return; this.stretch = st; const { n, rest, ks } = this; let all = 0, part = 0;
-    for (let k = 1; k <= n; k++) { const r = smooth(6, 11, k); all += rest[k]; part += rest[k] * r; }
-    const extra = (st - 1) * all / part; for (let k = 1; k <= n; k++) ks[k] = 1 + extra * smooth(6, 11, k);
+    if (st === this.stretch) return; this.stretch = st;
+    const T = this.tab, NB = T.nb, ell = T.ell, sig = this._sig || (this._sig = new Float64Array(NB + 1));
+    let ws = 0; for (let i = 1; i <= NB; i++) ws += smooth(TAIL_U0, TAIL_U1, (i - 0.5) / NB) * (ell[i] - ell[i - 1]);
+    const extra = this.extra = (st - 1) * ell[NB] / ws; sig[0] = 0;
+    for (let i = 1; i <= NB; i++) sig[i] = sig[i - 1] + (1 + extra * smooth(TAIL_U0, TAIL_U1, (i - 0.5) / NB)) * (ell[i] - ell[i - 1]);
+    const i0 = Math.round(TAIL_U0 * NB), sig0 = sig[i0], k0 = 6;
+    const m = clamp(Math.round((sig[NB] - sig0) / (ell[NB] * TAIL_LINK)), 24, TAIL_SIM_MAX - k0), n = k0 + m;      // (links a little longer than the sculpted ones; the middle of each is tested against walls too)
+    const uOld = this._uOld || (this._uOld = new Float32Array(this.u.length)), nOld = this.n; uOld.set(this.u);
+    const u = this.u; let i = i0;
+    for (let j = 0; j <= k0; j++) u[j] = j / 30;
+    for (let j = k0 + 1; j <= n; j++) {
+      const want = sig0 + (j - k0) / m * (sig[NB] - sig0); while (i < NB && sig[i] < want) i++;
+      u[j] = j === n ? 1 : (i - 1 + (want - sig[i - 1]) / Math.max(1e-9, sig[i] - sig[i - 1])) / NB;
+    }
+    const sigAt = x => { const y = clamp(x, 0, 1) * NB, q = Math.min(NB - 1, Math.floor(y)); return sig[q] + (sig[q + 1] - sig[q]) * (y - q); };
+    const ellAt = x => { const y = clamp(x, 0, 1) * NB, q = Math.min(NB - 1, Math.floor(y)); return ell[q] + (ell[q + 1] - ell[q]) * (y - q); };
+    const a = _tA, b = _tB;
+    for (let j = 0; j <= n; j++) {
+      const sj = lerp(S_C1, L, u[j]); this.rw[j] = Math.max(0.006, wKey(sj) * 0.92); this.rf[j] = Math.max(0.004, hbKey(sj));
+      if (j === 0) continue;
+      this.bindAt(u[j - 1], a); this.bindAt(u[j], b); b.sub(a); const len = b.length(); this.rest[j] = len; b.multiplyScalar(1 / len).toArray(this.bindDir, j * 3);
+      this.ks[j] = j <= k0 ? 1 : (sigAt(u[j]) - sigAt(u[j - 1])) / Math.max(1e-6, ellAt(u[j]) - ellAt(u[j - 1]));
+    }
+    this.n = n;
+    if (nOld && nOld !== n) this._resample(uOld, nOld);
+  }
+  // the chain got more (or fewer) links: put the new ones on the curve the old ones made
+  _resample(uOld, nOld) {
+    const { p, pp, sq, sqv, ema, u, n } = this, P = this._rp || (this._rp = new Float32Array(p.length)), PP = this._rpp || (this._rpp = new Float32Array(p.length));
+    const S = this._rs || (this._rs = new Float32Array(sq.length)), SV = this._rsv || (this._rsv = new Float32Array(sq.length)); P.set(p); PP.set(pp); S.set(sq); SV.set(sqv);
+    let i = 0;
+    for (let j = 1; j <= n; j++) {
+      while (i < nOld - 1 && uOld[i + 1] < u[j]) i++;
+      const f = clamp((u[j] - uOld[i]) / Math.max(1e-9, uOld[i + 1] - uOld[i]), 0, 1), a = i * 3, b = a + 3, c = j * 3;
+      for (let q = 0; q < 3; q++) { p[c + q] = P[a + q] + (P[b + q] - P[a + q]) * f; pp[c + q] = PP[a + q] + (PP[b + q] - PP[a + q]) * f; }
+      sq[j] = S[i] + (S[i + 1] - S[i]) * f; sqv[j] = SV[i] + (SV[i + 1] - SV[i]) * f; ema[j] = 0;
+    }
+    this.onGround.fill(0);
+    for (const pin of this.pins) { const uo = uOld[Math.min(pin.k, nOld)]; let best = 1; for (let j = 1; j <= n; j++) if (Math.abs(u[j] - uo) < Math.abs(u[best] - uo)) best = j; pin.k = best; }
   }
   set(points) { for (let k = 0; k <= this.n; k++) { points[k].toArray(this.p, k * 3); points[k].toArray(this.pp, k * 3); } this.sq.fill(0); this.sqv.fill(0); }
+  // point on the smooth curve through the particles at tail parameter x (Catmull-Rom); `hint` is a link index to search from
+  curveAt(x, out, hint = 0) {
+    const { p, u, n } = this; let j = clamp(hint, 0, n - 1); while (j < n - 1 && u[j + 1] < x) j++; while (j > 0 && u[j] > x) j--;
+    const f = clamp((x - u[j]) / Math.max(1e-9, u[j + 1] - u[j]), 0, 1), f2 = f * f, f3 = f2 * f, i1 = j * 3, i2 = i1 + 3;
+    for (let c = 0; c < 3; c++) {
+      const b = p[i1 + c], d = p[i2 + c], a = j > 0 ? p[i1 - 3 + c] : 2 * b - d, e = j + 2 <= n ? p[i2 + 3 + c] : 2 * d - b;
+      out.setComponent(c, 0.5 * (2 * b + (d - a) * f + (2 * a - 5 * b + 4 * d - e) * f2 + (3 * b - a - 3 * d + e) * f3));
+    }
+    this._f = f; return j;
+  }
   get(k, out) { return out.fromArray(this.p, k * 3); }
   step(dt, root, chestQ, world, prm) {
     if (this.first) { this.rootPrev.copy(root); this.first = false; }
@@ -62,7 +120,7 @@ class TailSim {
         const i = k * 3, b = lerp(0.3, 0.12, k / n);
         for (let c = 0; c < 3; c++) { const dlt = ((p[i - 3 + c] + p[i + 3 + c]) * 0.5 - p[i + c]) * b; p[i + c] += dlt * 0.5; if (k > 1) p[i - 3 + c] -= dlt * 0.25; p[i + 3 + c] -= dlt * 0.25; }
       }
-      for (let a = 1; a <= n; a++) for (let b = a + 3; b <= n; b++) {     // self collision
+      if ((it & 1) === 0) for (let a = 1; a <= n; a++) for (let b = a + 3; b <= n; b++) {     // self collision (every other pass)
         const i = a * 3, j = b * 3, dx = p[j] - p[i], dy = p[j + 1] - p[i + 1], dz = p[j + 2] - p[i + 2], d2 = dx * dx + dy * dy + dz * dz, m = (this.rw[a] + this.rw[b]) * 0.9;
         if (d2 >= m * m || d2 < 1e-12) continue;
         const d = Math.sqrt(d2), e = (m - d) / d * 0.5;
@@ -74,20 +132,28 @@ class TailSim {
           const dx = p[i] - s.x, dy = p[i + 1] - s.y, dz = p[i + 2] - s.z, m = s.r + this.rw[k], d2 = dx * dx + dy * dy + dz * dz;
           if (d2 < m * m && d2 > 1e-10) { const d = Math.sqrt(d2), e = (m - d) / d; p[i] += dx * e; p[i + 1] += dy * e; p[i + 2] += dz * e; }
         }
-        const hit = world.collide(p, i, this.rw[k], this.rf[k]);
+        if (it === 0 || it === 2) continue;        // (walls on passes 2, 4 and 5: the last pass always ends clear of them)
+        const hit = world.collide(p, i, k < 3 ? this.rw[k] * 0.45 : this.rw[k], this.rf[k]);      // (the first links sit inside the torso: only their core is solid, so a wall beside the body does not pry them off it)
         if (hit) {
-          if (it === 0) { const vn = -((p[i] - pp[i]) * _hitN.x + (before[i + 1] - pp[i + 1]) * _hitN.y + (p[i + 2] - pp[i + 2]) * _hitN.z) / h; if (vn > 0.5) this.sqv[k] += Math.min(vn, 6) * 0.9; }
+          if (it === 1) { const vn = -((p[i] - pp[i]) * _hitN.x + (before[i + 1] - pp[i + 1]) * _hitN.y + (p[i + 2] - pp[i + 2]) * _hitN.z) / h; if (vn > 0.5) this.sqv[k] += Math.min(vn, 6) * 0.9; }
           if (_hitN.y > 0.6) this.onGround[k] = 1;
           else { pp[i] += (p[i] - pp[i]) * 0.12; pp[i + 2] += (p[i + 2] - pp[i + 2]) * 0.12; }
         }
       }
       // a long, grown tail has links wider than a thin wall: test the middle of each link as well
-      if (this.mid) for (let k = 1; k < n; k++) {
+      if (this.mid && it >= 2) for (let k = 1; k < n; k++) {
         const i = k * 3, j = i + 3, x = _mid[0] = (p[i] + p[j]) / 2, y = _mid[1] = (p[i + 1] + p[j + 1]) / 2, z = _mid[2] = (p[i + 2] + p[j + 2]) / 2;
         if (!world.collide(_mid, 0, (this.rw[k] + this.rw[k + 1]) / 2, (this.rf[k] + this.rf[k + 1]) / 2)) continue;
         const dx = _mid[0] - x, dy = _mid[1] - y, dz = _mid[2] - z;
         if (!pinned[k]) { p[i] += dx; p[i + 1] += dy; p[i + 2] += dz; } if (!pinned[k + 1]) { p[j] += dx; p[j + 1] += dy; p[j + 2] += dz; }
       }
+    }
+    // Five passes cannot pull 70 links tight in one step: when the body moves off fast, the links nearest it took the
+    // strain and stretched. Finally, walking out from the body, no link may be more than 15% over its length.
+    for (let k = 1; k <= n; k++) {
+      if (pinned[k]) continue;
+      const i = k * 3, j = i - 3, dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], dz = p[i + 2] - p[j + 2], d = Math.hypot(dx, dy, dz), m = rest[k] * ks[k] * 1.15;
+      if (d > m) { const e = 1 - m / d; p[i] -= dx * e; p[i + 1] -= dy * e; p[i + 2] -= dz * e; }
     }
     for (let k = 1; k <= n; k++) {
       const i = k * 3;
@@ -126,6 +192,54 @@ function woundFrame(s, a) {       // the point on the skin, its outward normal n
   f.n.copy(f.d).multiplyScalar(ca); f.n.x += sa; f.n.normalize();
   f.p.copy(f.c).addScaledVector(f.n, 1 / Math.sqrt((ca / hh) * (ca / hh) + (sa / w) * (sa / w)));
   return f;
+}
+// ---- scales on a grown tail ----
+// The tail grows by stretching its bones, which stretched every scale on it lengthwise too (three times over on a big
+// snake). Instead the body's texture coordinate along the snake runs on past the end of the painted rows: the tail gets
+// as many more rows of scales as it got longer. The relief maps tile every few rows, so they simply carry on. The colour
+// map is one long painting, so past its end the shader repeats a stretch of the mid-tail a whole number of pattern
+// repeats long (the rows stay staggered right), fading across each join, and finishes with the real tail tip.
+const ROW_T = 32;
+function rowShader(sh, U) {
+  Object.assign(sh.uniforms, U);
+  sh.vertexShader = `uniform float uRowT[${ROW_T + 1}]; uniform vec4 uRowP; varying float vRowV;
+float rowMap(float r) {
+  if (r <= uRowP.x) return r;
+  float x = (r - uRowP.x) / uRowP.y; int i = int(min(floor(x), ${ROW_T - 1}.0));
+  return r + mix(uRowT[i], uRowT[i + 1], x - float(i));
+}
+` + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+  vRowV = rowMap(uv.y * ${R_TOT.toFixed(4)});
+  {
+    vec2 uvV = vec2(uv.x, vRowV / ${R_TOT.toFixed(4)});
+    #ifdef USE_NORMALMAP
+      vNormalMapUv = (normalMapTransform * vec3(uvV, 1)).xy;
+    #endif
+    #ifdef USE_ROUGHNESSMAP
+      vRoughnessMapUv = (roughnessMapTransform * vec3(uvV, 1)).xy;
+    #endif
+    #ifdef USE_AOMAP
+      vAoMapUv = (aoMapTransform * vec3(uvV, 1)).xy;
+    #endif
+  }`);
+  sh.fragmentShader = `uniform vec4 uRowP; uniform vec2 uRowQ; varying float vRowV;
+` + sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+  {
+    const float RT = ${R_TOT.toFixed(4)};
+    float rv = vRowV, r = rv, r2 = 0.0, w = 0.0, rTip = uRowP.z, W = uRowP.w, D = uRowQ.x, X = uRowQ.y;
+    if (D > 0.0) {
+      if (rv >= rTip + D) r = rv - D;                                    // the tip, as painted
+      else {
+        if (rv >= rTip) r = rTip - W + mod(rv - rTip, W);                // repeats of the mid-tail
+        if (r > rTip - X && rv + (rTip - r) < rTip + D - 0.5) { w = smoothstep(rTip - X, rTip, r); r2 = r - W; }     // fade into the next repeat
+      }
+    }
+    vec2 g = vec2(vMapUv.x, rv / RT), gx = dFdx(g), gy = dFdy(g);       // (gradients of the unbroken coordinate: no seams in the mip choice)
+    vec4 sampledDiffuseColor = textureGrad(map, vec2(vMapUv.x, r / RT), gx, gy);
+    if (w > 0.0) sampledDiffuseColor = mix(sampledDiffuseColor, textureGrad(map, vec2(vMapUv.x, r2 / RT), gx, gy), w);
+    diffuseColor *= sampledDiffuseColor;
+  }
+#endif`);
 }
 function woundShader(sh, U) {
   Object.assign(sh.uniforms, U);
@@ -234,7 +348,8 @@ class SnakeAvatar {
     // tail chain: local X = side, Y = dorsal, Z = toward the head
     const pts = []; for (let k = 0; k <= TAIL_N; k++) pts.push(at(S_C1 + k * TAIL_SEG));
     const m = new M4(), t = new V3(), d = new V3(), z = new V3(); let prev = chest;
-    this.tailBind = { pts, dir: new Float32Array((TAIL_N + 1) * 3), rest: new Float32Array(TAIL_N + 1), dors: [] };
+    this.tailBind = { pts, dir: new Float32Array((TAIL_N + 1) * 3), rest: new Float32Array(TAIL_N + 1), rf: new Float32Array(TAIL_N + 1), dors: [] };
+    for (let k = 0; k <= TAIL_N; k++) this.tailBind.rf[k] = Math.max(0.004, hbKey(S_C1 + k * TAIL_SEG));
     for (let k = 1; k <= TAIL_N; k++) {
       t.subVectors(pts[k], pts[k - 1]); this.tailBind.rest[k] = t.length(); t.normalize(); t.toArray(this.tailBind.dir, k * 3);
       d.crossVectors(X, t).normalize(); z.copy(t).negate(); this.tailBind.dors[k] = d.clone();
@@ -284,15 +399,17 @@ class SnakeAvatar {
     this.boneMat = new THREE.MeshStandardMaterial({ name: 'Bone', map: tex.map, normalMap: tex.nrm, normalScale: new THREE.Vector2(1.1, -1.1), vertexColors: true, roughness: 0.84, envMapIntensity: 0.3, side: THREE.DoubleSide });
     const m = this.bonesMesh = new THREE.SkinnedMesh(SNAKE_BONES || (SNAKE_BONES = buildBonesGeometry(this.B, this.arms)), this.boneMat);
     m.name = 'Bones'; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; this.root.add(m); m.bind(this.skeleton, new M4());
+    const sp = this.spineMesh = new THREE.SkinnedMesh(await spineGeometry(this.B, 0), this.boneMat);
+    sp.name = 'Spine'; sp.frustumCulled = false; sp.castShadow = sp.receiveShadow = true; this.root.add(sp); sp.bind(this.skeleton, new M4());
     this.mesh = {}; this.eyes = []; for (const a of this.arms) a.palmW = new V3();
     this._physics();
   }
   _physics() {
     const B = this.B;
     // tail physics
-    const rw = new Float32Array(TAIL_N + 1), rf = new Float32Array(TAIL_N + 1);
-    for (let k = 0; k <= TAIL_N; k++) { const s = S_C1 + k * TAIL_SEG; rw[k] = Math.max(0.006, wKey(s) * 0.92); rf[k] = Math.max(0.004, hbKey(s)); }
-    this.tail = new TailSim(TAIL_N, this.tailBind.rest, rw, rf, this.tailBind.dir);
+    const NB = 300, tab = { nb: NB, pos: new Float32Array((NB + 1) * 3), ell: new Float64Array(NB + 1) }, q = new V3(), q0 = new V3();
+    for (let i = 0; i <= NB; i++) { clPos(lerp(S_C1, L, i / NB), q); q.toArray(tab.pos, i * 3); if (i) tab.ell[i] = tab.ell[i - 1] + q.distanceTo(q0); q0.copy(q); }
+    this.tail = new TailSim(tab);
     this.tailBones = []; for (let k = 1; k <= TAIL_N; k++) this.tailBones.push(this.bones[B['Tail_' + String(k).padStart(2, '0')]]);
     this.tailD = new V3();
     let tris = 0; this.root.traverse(o => { if (o.isMesh) tris += o.geometry.index.count / 3; });
@@ -316,9 +433,22 @@ class SnakeAvatar {
     this.woundU = { uW: { value: arr(() => new THREE.Vector4()) }, uWd: { value: arr(() => new V3(0, 0, 1)) }, uWn: { value: arr(() => new V3(0, 1, 0)) }, uHide: { value: 0 } };
     this._woundMats();
   }
-  _woundMats() {       // this snake's own copies of the two skin materials (same textures), wired to its wounds
-    const own = m => { const c = m.clone(); c.onBeforeCompile = sh => woundShader(sh, this.woundU); c.customProgramCacheKey = () => 'wounds'; return c; };
-    this.mesh.body.material = [own(this.mat.head), own(this.mat.body)];
+  _woundMats() {       // this snake's own copies of the two skin materials (same textures), wired to its wounds (and, on the body, its tail's length)
+    const R = this.rowU || (this.rowU = { uRowT: { value: new Float32Array(ROW_T + 1) }, uRowP: { value: new THREE.Vector4(1e6, 1, 1e6, 2) }, uRowQ: { value: new THREE.Vector2(0, 5) } }); R.key = null;
+    const own = (m, rows) => { const c = m.clone(); c.onBeforeCompile = sh => { woundShader(sh, this.woundU); if (rows) rowShader(sh, R); }; c.customProgramCacheKey = () => rows ? 'wounds+rows' : 'wounds'; return c; };
+    this.mesh.body.material = [own(this.mat.head, false), own(this.mat.body, true)];
+    this._rows();
+  }
+  // where the scale rows run on to for this tail's stretch (see rowShader)
+  _rows() {
+    const R = this.rowU, t = this.tail; if (!R || !t) return;
+    const key = t.stretch + ':' + this.skinKey; if (R.key === key) return; R.key = key;
+    const W = (SKINS[this.skinKey] && SKINS[this.skinKey].rowWin) || 48, rA = rOfS(lerp(S_C1, L, TAIL_U0)), rTip = R_TOT * 0.86, step = (R_TOT - rA) / ROW_T, T = R.uRowT.value;
+    const ex = r => t.extra * smooth(TAIL_U0, TAIL_U1, (sOfR(r) - S_C1) / (L - S_C1));     // extra rows per painted row
+    T[0] = 0; for (let i = 0; i < ROW_T; i++) { let a = 0; for (let q = 0; q < 8; q++) a += ex(rA + (i + (q + 0.5) / 8) * step); T[i + 1] = T[i] + a / 8 * step; }
+    const D0 = T[ROW_T], D = Math.round(D0 / W) * W;
+    if (D <= 0) { T.fill(0); R.uRowQ.value.x = 0; } else { for (let i = 0; i <= ROW_T; i++) T[i] *= D / D0; R.uRowQ.value.x = D; }
+    R.uRowP.value.set(rA, step, rTip, W);
   }
   setWounds(list) {
     const U = this.woundU; if (!U) return;
@@ -348,6 +478,12 @@ class SnakeAvatar {
   // Put every bone back in the bind pose (used for export).
   bindPose() { this.flattenTail(false); this.root.scale.setScalar(1); for (const b of this.bones) { b.position.copy(b.userData.lp); b.quaternion.copy(b.userData.lq); b.scale.set(1, 1, 1); } this.root.updateMatrixWorld(true); }
 
+  // _setWorld for a bone whose parent's world matrix inverse is already known (the tail bones hang straight off the root)
+  _setFlat(bone, pos, quat, scale, parentInv) {
+    _m1.compose(pos, quat, scale); _m1.premultiply(parentInv);
+    _m1.decompose(bone.position, bone.quaternion, bone.scale);
+    bone.updateMatrix(); bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix);
+  }
   _setWorld(bone, pos, quat, scale) {
     _m1.compose(pos, quat, scale || _one); _m2.copy(bone.parent.matrixWorld).invert(); _m1.premultiply(_m2);
     _m1.decompose(bone.position, bone.quaternion, bone.scale);
@@ -359,12 +495,12 @@ class SnakeAvatar {
     const headPos = _v2.copy(this.rel.headFromEye).applyQuaternion(headQ).add(eye);
     this.chestYaw = yaw; this.chestPos.copy(this.rel.chestFromHead).applyQuaternion(qy).add(headPos); this.chestVel.set(0, 0, 0); this.chestQ.copy(qy);
     const dy = this.chestPos.y - this.chest.userData.bw.y;
-    for (let k = 0; k <= TAIL_N; k++) {
-      const b = this.tailBind.pts[k].clone().sub(this.chest.userData.bw);
+    for (let k = 0; k <= this.tail.n; k++) {
+      const b = this.tail.bindAt(this.tail.u[k], new V3()).sub(this.chest.userData.bw);
       if (b.z < -0.42) { const tt = (-0.42 - b.z) / 1.15; b.x = 1.15 * (1 - Math.cos(tt)); b.z = -0.42 - 1.15 * Math.sin(tt); }   // start swept round to one side
       b.x *= this.stretch; b.z = -0.3 + (b.z + 0.3) * (b.z < -0.3 ? this.stretch : 1);
       b.applyQuaternion(qy).add(this.chestPos);
-      b.y = Math.max(this.tail ? this.tail.rf[k] : 0.01, k < 8 ? b.y : b.y - dy);
+      b.y = Math.max(this.tail.rf[k], this.tail.u[k] < 8 / 30 ? b.y : b.y - dy);
       pts.push(b);
     }
     this.tail.set(pts); this.tail.first = true; this.started = true; this._pt = null;
@@ -379,6 +515,8 @@ class SnakeAvatar {
     root.scale.setScalar(1); root.updateMatrix(); root.matrixWorld.copy(root.matrix);
     const P = this._sp || (this._sp = { eye: new V3(), headQ: null, jaw: 0, hands: [{ pos: new V3(), quat: null, curl: null }, { pos: new V3(), quat: null, curl: null }] });
     this._world = world;
+    if (this._sLast && this._sLast !== S) this._rescale(this._sLast / S);
+    this._sLast = S;
     if (!this.limp) {
       const v = this._eyeV || (this._eyeV = new V3()), e0 = this._eye0 || (this._eye0 = new V3().copy(pose.eye).multiplyScalar(inv));
       P.eye.copy(pose.eye).multiplyScalar(inv); P.headQ = pose.headQ; P.jaw = pose.jaw;
@@ -386,21 +524,66 @@ class SnakeAvatar {
       for (let i = 0; i < 2; i++) { P.hands[i].pos.copy(pose.hands[i].pos).multiplyScalar(inv); P.hands[i].quat = pose.hands[i].quat; P.hands[i].curl = pose.hands[i].curl; }
     }
     const W = this._sw || (this._sw = { collide: (arr, i, r, rf) => { const s = this.size; arr[i] *= s; arr[i + 1] *= s; arr[i + 2] *= s; const hit = this._world.collide(arr, i, r * s, rf * s); arr[i] /= s; arr[i + 1] /= s; arr[i + 2] /= s; return hit; } });
-    this._prm.gravity = this.prm.gravity * inv; this._prm.jiggle = this.prm.jiggle; this._prm.limp = !!this.limp; this.tail.setStretch(this.stretch); this.tail.pinScale = inv;
+    this._prm.gravity = this.prm.gravity * inv; this._prm.jiggle = this.prm.jiggle; this._prm.limp = !!this.limp; this.tail.setStretch(this.stretch); this.tail.pinScale = inv; this._rows();
     if (this.limp) this._ragdoll(dt, P, W);
+    else if (this.started) this._overstretch(dt);
     this._update(dt, P, W);
     root.scale.setScalar(S); root.updateMatrixWorld(true);
     for (const a of this.arms) a.palmW.copy(a.palm).multiplyScalar(S);
     this.chestW.copy(this.chestPos).multiplyScalar(S);
+  }
+  // The solve keeps its state at unit size, and the room is seen through 1/size. When the snake grows (every orb,
+  // boosting, respawning), the same unit-space numbers suddenly stood for places further from the middle of the map:
+  // the chest and the start of the tail jumped by (distance from the centre) x (change in size), up to most of a metre
+  // per orb, yanking the tail out to many times its length and snagging it through walls. Scale the state with the
+  // room instead, so in the world nothing moves.
+  _rescale(r) {
+    if (!this.started || !this.tail) return;
+    const t = this.tail; for (let i = 0; i < t.p.length; i++) { t.p[i] *= r; t.pp[i] *= r; }
+    t.rootPrev.multiplyScalar(r); t.root.multiplyScalar(r);
+    this.chestPos.multiplyScalar(r); this.chestVel.multiplyScalar(r);
+    if (this._pt) this._pt.multiplyScalar(r);
+    if (this._eye0) this._eye0.multiplyScalar(r);
+    for (const a of this.arms) { a.palm.multiplyScalar(r); if (a.wrist) a.wrist.multiplyScalar(r); }
+    const L = this.limp; if (L) { L.eye.multiplyScalar(r); L.vel.multiplyScalar(r); for (const h of L.hands) { h.pos.multiplyScalar(r); h.vel.multiplyScalar(r); } }
+  }
+  // Safety net: a tail that has been dragged far past its length for most of a second (stuck behind a wall while the
+  // body moved on, a teleport the game did not announce) is laid out again behind the body rather than left thrashing.
+  _overstretch(dt) {
+    const t = this.tail, p = t.p; let have = 0, want = 0;
+    for (let k = 1; k <= t.n; k++) { const i = k * 3, j = i - 3; have += Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1], p[i + 2] - p[j + 2]); want += t.rest[k] * t.ks[k]; }
+    this._over = have > want * 1.6 ? (this._over || 0) + dt : 0;
+    if (this._over > 0.75) { this._over = 0; this.started = false; return true; }
+    return false;
+  }
+  // A snap turn swings the body round the head in one frame. Left to the springs, the chest whipped round after it and
+  // cracked the whole tail like a whip. Instead the chest and the stretch of tail nearest the body turn with the head at
+  // once, keeping their speed relative to it; the rest of the tail stays where it lies and follows in its own time.
+  snapTurn(angle, pivotW) {
+    if (!this.started || this.limp) return;
+    const inv = 1 / this.size, px = pivotW.x * inv, pz = pivotW.z * inv, t = this.tail, p = t.p, pp = t.pp;
+    const rot = (arr, i, a) => { const c = Math.cos(a), s = Math.sin(a), x = arr[i] - px, z = arr[i + 2] - pz; arr[i] = px + x * c + z * s; arr[i + 2] = pz - x * s + z * c; };
+    const v = _rag; v[0] = this.chestPos.x; v[2] = this.chestPos.z; rot(v, 0, angle); this.chestPos.x = v[0]; this.chestPos.z = v[2];
+    this.chestVel.applyAxisAngle(_up, angle); this.chestYaw += angle; this.chestQ.premultiply(_q1.setFromAxisAngle(_up, angle)); this._pt = null;
+    v[0] = t.rootPrev.x; v[2] = t.rootPrev.z; rot(v, 0, angle); t.rootPrev.x = v[0]; t.rootPrev.z = v[2];
+    for (let k = 0; k <= t.n; k++) { const w = 1 - smooth(5, 13, k); if (w <= 0) break; rot(p, k * 3, angle * w); rot(pp, k * 3, angle * w); }
+  }
+  // the spine and ribs built for this tail's stretch (or the nearest one ready, until it is)
+  _spineFor(st) {
+    if (!this.spineMesh) return; const lv = spineLevel(st), e = spineGeometry(this.B, lv); this._spineWant = lv;
+    if (e.geo) { this.spineMesh.geometry = e.geo; return; }
+    let best = null, bd = 1e9; for (const [l, x] of SPINE_GEO) if (x.geo && Math.abs(l - lv) < bd) { bd = Math.abs(l - lv); best = x.geo; }
+    if (best) this.spineMesh.geometry = best;
+    e.then(g => { if (this._spineWant === lv) this.spineMesh.geometry = g; });
   }
   // ---- death: another avatar's pose and momentum, then nothing holding it up ----
   // Become `from` as it is this instant and go limp: head, chest and hands fall as loose weights on the
   // same neck, arms and tail, so the body crumples where it was and lies there.
   takeOver(from) {
     if (!from.started || !from._sp) return false;
-    this.size = from.size; this.stretch = from.stretch; this.prm.gravity = from.prm.gravity; this.prm.jiggle = from.prm.jiggle; this.time = from.time; this.jawOpen = from.jawOpen;
+    this.size = this._sLast = from.size; this.stretch = from.stretch; this._spineFor(from.stretch); this.prm.gravity = from.prm.gravity; this.prm.jiggle = from.prm.jiggle; this.time = from.time; this.jawOpen = from.jawOpen;
     this.chestPos.copy(from.chestPos); this.chestVel.copy(from.chestVel); this.chestYaw = from.chestYaw; this.chestQ.copy(from.chestQ); this._pt = null;
-    const a = this.tail, b = from.tail; a.p.set(b.p); a.pp.set(b.pp); a.sq.set(b.sq); a.sqv.set(b.sqv); a.onGround.set(b.onGround); a.rootPrev.copy(b.rootPrev); a.first = b.first; a.acc = 0; a.mid = b.mid; a.setStretch(b.stretch);
+    const a = this.tail, b = from.tail; a.setStretch(b.stretch); a.p.set(b.p); a.pp.set(b.pp); a.sq.set(b.sq); a.sqv.set(b.sqv); a.onGround.set(b.onGround); a.rootPrev.copy(b.rootPrev); a.first = b.first; a.acc = 0; a.mid = b.mid;
     this.started = true;
     const P = this._sp || (this._sp = { eye: new V3(), headQ: null, jaw: 0, hands: [{ pos: new V3(), quat: null, curl: null }, { pos: new V3(), quat: null, curl: null }] });
     const v = from._eyeV || _v1.set(0, 0, 0), L = this.limp = { t: 0, eye: from._sp.eye.clone(), vel: v.clone(), q: from._sp.headQ.clone(), roll: (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.6), down: false, hands: [] };
@@ -461,6 +644,11 @@ class SnakeAvatar {
       this.chestVel.z += ((tgt.z - this.chestPos.z) * w * w - (this.chestVel.z - tv.z) * 2 * z * w) * hh;
       this.chestPos.addScaledVector(this.chestVel, hh);
     }
+    if (!this.limp) {       // The chest is solid too. It used to swing straight into thin walls, and the tail, which hangs off it, then
+      // started inside the wall and thrashed against it. Now it slides along whatever it meets (kept off the floor it never touches).
+      const a = _rag; a[0] = this.chestPos.x; a[1] = this.chestPos.y; a[2] = this.chestPos.z;
+      if (world.collide(a, 0, 0.072, -1e3) && Math.abs(_hitN.y) < 0.7) { const vn = this.chestVel.dot(_hitN); if (vn < 0) this.chestVel.addScaledVector(_hitN, -vn); this.chestPos.set(a[0], this.chestPos.y, a[2]); }
+    }
     const D0 = R.chestFromHead.length(), toC = _v4.subVectors(this.chestPos, headPos), dc = toC.length();
     if (dc > D0 * 1.04 || dc < D0 * 0.8) { const nd = clamp(dc, D0 * 0.8, D0 * 1.04); toC.multiplyScalar(nd / (dc || 1)); this.chestPos.copy(headPos).add(toC); const vn = this.chestVel.dot(toC) / (nd * nd); this.chestVel.addScaledVector(toC, -vn); }
     // lean the chest toward where the head actually is
@@ -498,22 +686,29 @@ class SnakeAvatar {
     for (let i = 0; i < 2; i++) this._solveArm(this.arms[i], pose.hands[i]);
     // ---- tail ----
     const tail = this.tail, root = _v2.copy(R.tail0).applyQuaternion(this.chestQ).add(this.chestPos);
+    if (!this.limp) { const a = _rag; a[0] = root.x; a[1] = root.y; a[2] = root.z; if (world.collide(a, 0, tail.rw[0] * 0.8, -1e3) && Math.abs(_hitN.y) < 0.7) root.set(a[0], root.y, a[2]); }
     tail.kin.length = 0;
     for (const a of this.arms) tail.kin.push({ x: a.palm.x, y: a.palm.y, z: a.palm.z, r: 0.055 });
     tail.step(dt, root, this.chestQ, world, this._prm);
     tail.p[0] = root.x; tail.p[1] = root.y; tail.p[2] = root.z;
+    // The skin has twice as many tail bones as the old chain, placed along a smooth curve through the particles, so a
+    // long tail bends in an even arc instead of at a few sharp corners.
     const tb = this.tailBind, D = this.tailD.copy(tb.dors[1]).applyQuaternion(this.chestQ), tPrev = _v3.fromArray(tb.dir, 3).applyQuaternion(this.chestQ);
+    const inv = _m4.copy(this.root.matrixWorld).invert(), a = _v4, b = _v5; let j = tail.curveAt(0, a, 0);
+    let sqA = tail.sq[0], gA = tail.onGround[0];
     for (let k = 1; k <= TAIL_N; k++) {
-      const a = tail.get(k - 1, _v4), b = tail.get(k, _v5), t = _v6.subVectors(b, a); if (t.lengthSq() < 1e-10) t.copy(tPrev); t.normalize();
+      j = tail.curveAt(k / TAIL_N, b, j); const f = tail._f, sqB = lerp(tail.sq[j], tail.sq[j + 1], f), gB = lerp(tail.onGround[j], tail.onGround[j + 1], f);
+      const t = _v6.subVectors(b, a); let len = t.length(); if (len < 1e-5) { t.copy(tPrev); len = 1e-5; } else t.multiplyScalar(1 / len);
       _q2.setFromUnitVectors(tPrev, t); D.applyQuaternion(_q2).addScaledVector(t, -D.dot(t)).normalize();
       // on the ground the belly turns down
-      const flat = 1 - Math.abs(t.y), low = smooth(0.3, 0.06, a.y - tail.rf[k - 1]);
+      const flat = 1 - Math.abs(t.y), low = smooth(0.3, 0.06, a.y - tb.rf[k - 1]);
       if (flat > 0.2) { _v7.copy(_up).addScaledVector(t, -t.y).normalize(); D.lerp(_v7, 0.35 * flat * low).addScaledVector(t, -D.dot(t)).normalize(); }
       tPrev.copy(t);
       _v7.crossVectors(t, D); _v8.copy(t).negate();
       _q3.setFromRotationMatrix(_m3.makeBasis(_v7, D, _v8));
-      const sq = (tail.sq[k - 1] + tail.sq[k]) * 0.5 + 0.035 * tail.onGround[k];
-      this._setWorld(this.tailBones[k - 1], a, _q3, _v8.set(1 + 0.7 * sq, 1 - 0.8 * sq, tail.ks[k]));
+      const sq = (sqA + sqB) * 0.5 + 0.035 * (gA + gB) * 0.5;
+      this._setFlat(this.tailBones[k - 1], a, _q3, _v8.set(1 + 0.7 * sq, 1 - 0.8 * sq, clamp(len / tb.rest[k], 0.3, 8)), inv);
+      a.copy(b); sqA = sqB; gA = gB;
     }
     this.root.updateMatrixWorld(true);
   }
@@ -553,7 +748,7 @@ class SnakeAvatar {
     }
   }
 }
-const _m1 = new M4(), _m2 = new M4(), _m3 = new M4(), _one = new V3(1, 1, 1), _up = new V3(0, 1, 0), _xAxis = new V3(1, 0, 0);
+const _m1 = new M4(), _m2 = new M4(), _m3 = new M4(), _m4 = new M4(), _one = new V3(1, 1, 1), _up = new V3(0, 1, 0), _xAxis = new V3(1, 0, 0);
 const _v1 = new V3(), _v2 = new V3(), _v3 = new V3(), _v4 = new V3(), _v5 = new V3(), _v6 = new V3(), _v7 = new V3(), _v8 = new V3();
 const _q1 = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _q4 = new Q4(), _q5 = new Q4(), _qU = new Q4(), _qF = new Q4();
 const _J = [new V3(), new V3(), new V3(), new V3()];
